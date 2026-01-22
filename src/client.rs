@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap, net::SocketAddrV4};
 
 use iced::widget::pane_grid::Pane;
+use iced_runtime::futures::MaybeSend;
 
 use crate::data::Measurement;
 
@@ -15,7 +16,7 @@ impl Client {
         Self::default()
     }
 
-    pub fn get_info(&self, ips: Vec<(Pane, SocketAddrV4)>) -> impl Future<Output = BTreeMap<Pane, Vec<Measurement>>> + Send + 'static {
+    pub fn get_info(&self, ips: Vec<(Pane, SocketAddrV4)>) -> impl Future<Output = BTreeMap<Pane, Vec<Measurement>>> + MaybeSend + 'static {
         let client = self.client.clone();
         async move {
             let mut map = BTreeMap::new();

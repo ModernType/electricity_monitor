@@ -1,6 +1,6 @@
 use std::{fmt::Debug, net::{Ipv4Addr, SocketAddrV4}, sync::Arc};
 use chrono::{DateTime, Local, TimeDelta};
-use iced::{Color, Element, Length, Padding, Task, widget::{Column, Stack, container, mouse_area, pane_grid, space, text}};
+use iced::{Color, Element, Length, Padding, Task, widget::{Column, Stack, container, mouse_area, pane_grid, text}};
 use iced_plot::{PlotUiMessage, PlotWidget, Series};
 use serde::{Deserialize, Serialize};
 use crate::{data::Measurement, ui::ext::PushMaybe};

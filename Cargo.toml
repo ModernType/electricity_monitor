@@ -9,21 +9,29 @@ members = [
 ]
 
 [dependencies]
-chrono = { version = "0.4.43", features = ["serde"] }
 derive_more = { version = "2.1.1", features = ["display"] }
 futures = "0.3.31"
-iced_plot = "0.2.0"
+iced_plot = { version = "0.2.0", git = "https://github.com/ModernType/iced_plot_wasm_time.git"}
 iced_runtime = "0.14.0"
 pest = "2.8.5"
 pest_derive = "2.8.5"
 reqwest = "0.13.1"
-ron = "0.12.0"
 serde = { version = "1.0.228", features = ["derive"]}
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ron = "0.12.0"
+chrono = { version = "0.4.43", features = ["serde"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+console_error_panic_hook = "0.1.7"
+gloo-storage = "0.3.0"
+chrono = { version = "0.4.43", features = ["serde", "wasmbind"] }
 
 [dependencies.iced]
 version = "0.14"
 features = [
     "tokio",
+    "webgl",
 ]
 
 [features]

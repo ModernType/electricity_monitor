@@ -1,4 +1,4 @@
-use std::time::Instant;
+use iced::time::Instant;
 
 use iced::Alignment;
 use iced::Animation;
@@ -36,7 +36,7 @@ impl Default for SideMenu {
             show: Animation::new(false)
                 .quick()
                 .easing(iced::animation::Easing::EaseInOut),
-            now: Instant::now(),
+            now: iced::time::Instant::now(),
         }
     }
 }

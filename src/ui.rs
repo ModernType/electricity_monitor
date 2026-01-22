@@ -1,10 +1,11 @@
 #[cfg(not(feature = "hot"))]
 use std::time::Duration;
-use std::{collections::BTreeMap, fs::File, io::{Read, Write}, net::SocketAddrV4, time::Instant};
+use std::{collections::BTreeMap, net::SocketAddrV4};
 
+use iced::time::Instant;
 use iced::{Element, Length, Subscription, Task, widget::{Stack, button, container, pane_grid::Pane}};
 
-use crate::{data::Measurement, icon, ui::{ext::PushMaybe, monitor::{Monitor, MonitorLayout}}};
+use crate::{data::Measurement, icon, ui::{ext::PushMaybe, monitor::MonitorLayout}};
 
 mod monitor;
 mod settings;
@@ -13,8 +14,10 @@ mod add_monitor;
 mod side_menu;
 mod icons;
 
+pub use monitor::Monitor;
+
 pub struct App {
-    monitor_view: monitor::MonitorLayout,
+    pub monitor_view: monitor::MonitorLayout,
     add_monitor: add_monitor::AddMonitor,
     client: crate::client::Client,
     side_menu: side_menu::SideMenu,
@@ -55,13 +58,6 @@ impl App {
                 Task::done(Message::RequestData),
             ])
         )
-    }
-
-    pub fn load() -> std::io::Result<Vec<Monitor>> {
-        let mut f = File::open("data.ron")?;
-        let mut s = String::new();
-        f.read_to_string(&mut s)?;
-        Ok(ron::de::from_str(&s).unwrap())
     }
 
     pub fn update(&mut self, message: Message, now: Instant) -> Task<Message> {
@@ -120,21 +116,6 @@ impl App {
                 Task::none()
             }
         }
-    }
-
-    pub fn save(&self) {
-        let mut f = File::options()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .open("data.ron")
-            .unwrap();
-        let monitors = match self.monitor_view.iter() {
-            Some(iter) => iter.map(|(_, m)| m).collect::<Vec<_>>(),
-            None => Vec::new()
-        };
-        let s = ron::ser::to_string_pretty(&monitors, Default::default()).unwrap();
-        f.write_all(s.as_bytes()).unwrap();
     }
 
     pub fn view(&self) -> Element<'_, Message> {
