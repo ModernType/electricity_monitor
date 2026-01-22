@@ -1,0 +1,10 @@
+digit = _{ '0'..'9' }
+time = { digit* ~ ":" ~ digit* ~ ":" ~ digit* }
+separator = { ("," ~ !" ") | NEWLINE }
+parameter = { (!separator ~ ANY)* }
+value = { digit* ~ ("." ~ digit* )? }
+title = { parameter ~ separator ~ parameter ~ separator ~ parameter }
+
+record = { time ~ "," ~ parameter ~ "," ~ value }
+records = _{ record ~ (NEWLINE ~ record)*}
+csv = _{ title ~ NEWLINE ~ records }

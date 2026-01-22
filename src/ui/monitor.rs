@@ -1,0 +1,402 @@
+use std::{fmt::Debug, net::{Ipv4Addr, SocketAddrV4}, sync::Arc};
+use chrono::{DateTime, Local, TimeDelta};
+use iced::{Color, Element, Length, Padding, Task, widget::{Column, Stack, container, mouse_area, pane_grid, space, text}};
+use iced_plot::{PlotUiMessage, PlotWidget, Series};
+use serde::{Deserialize, Serialize};
+use crate::{data::Measurement, ui::ext::PushMaybe};
+
+use super::Message as MainMessage;
+
+#[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant, clippy::enum_variant_names)]
+pub enum Message {
+    AddMonitor(Monitor),
+    Dragged(pane_grid::DragEvent),
+    Resize(pane_grid::ResizeEvent),
+    Maximize(pane_grid::Pane),
+    UpdatePlot(pane_grid::Pane, Vec<Measurement>),
+    PlotMessage(pane_grid::Pane, PlotUiMessage),
+    Toggle(pane_grid::Pane, bool),
+    ToggleIpVisible(String, bool),
+}
+
+impl From<Message> for MainMessage {
+    fn from(value: Message) -> Self {
+        Self::MonitorsMessage(value)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct MonitorLayout {
+    pub monitors: Option<pane_grid::State<Monitor>>,
+    pub hidden: Vec<(pane_grid::Pane, Monitor)>,
+}
+
+impl MonitorLayout {
+    pub fn new(mut monitors: Vec<Monitor>) -> Self {
+        let iter = monitors.iter();
+        let ((mut state, mut last_pane), p) = match iter.filter(|m| !m.hidden).enumerate().next() {
+            Some((p, monitor)) => (pane_grid::State::new(monitor.clone()), p),
+            None => {
+                return Self {
+                    monitors: None,
+                    hidden: Vec::new(),
+                }
+            }
+        };
+
+        monitors.swap_remove(p);
+        let mut hidden = Vec::new();
+
+        for m in monitors {
+            if m.hidden {
+                hidden.push((last_pane, m));
+            }
+            else {
+                let (pane, _) = state.split(pane_grid::Axis::Horizontal, last_pane, m).unwrap();
+                last_pane = pane;
+            }
+        }
+
+        Self {
+            monitors: Some(state),
+            hidden,
+        }
+    }
+
+    pub fn update(&mut self, message: Message) -> Task<MainMessage> {
+        match message {
+            Message::AddMonitor(monitor) => {
+                match self.monitors.as_mut() {
+                    Some(monitors) => {
+                        let first = monitors.iter().map(|(p, _)| *p).next().unwrap();
+                        let _ = monitors.split(pane_grid::Axis::Horizontal, first, monitor).unwrap();
+                    },
+                    None => {
+                        let (state, _pane) = pane_grid::State::new(monitor);
+                        self.monitors = Some(state);
+                    }
+                }
+            },
+            Message::Dragged(drag_event) => {
+                if let pane_grid::DragEvent::Dropped { pane, target } = drag_event {
+                    let state = self.monitors.as_mut().unwrap();
+                    state.drop(pane, target);
+                }
+            },
+            Message::Resize(resize_event) => {
+                let state = self.monitors.as_mut().unwrap();
+                state.resize(resize_event.split, resize_event.ratio);
+            },
+            Message::Maximize(pane) => {
+                let state = self.monitors.as_mut().unwrap();
+                if state.maximized().is_none() {
+                    state.maximize(pane);
+                }
+                else {
+                    state.restore();
+                }
+            },
+            Message::UpdatePlot(pane, measurements) => {
+                if let Some(mon) = self.monitors.as_mut().unwrap().get_mut(pane) {
+                    mon.update_measurements(measurements);
+                }
+            },
+            Message::PlotMessage(pane, plot_msg) => {
+                let state = self.monitors.as_mut().unwrap();
+                state.get_mut(pane).unwrap().update(Some(plot_msg));
+            },
+            Message::Toggle(pane, hidden) => {
+                if !hidden && self.monitors.as_mut().unwrap().len() == 1 {
+                    return Task::none();
+                }
+                if !hidden && let Some((mut monitor, neighbor)) = self.monitors.as_mut().unwrap().close(pane) {
+                    monitor.hidden = true;
+                    self.hidden.push((neighbor, monitor));
+                }
+                else if let Some(i) = self.hidden.iter().position(|(p, _)| *p == pane) {
+                    let (pane, mut monitor) = self.hidden.swap_remove(i);
+                    monitor.hidden = false;
+                    if self.exists(pane) {
+                        self.monitors.as_mut().unwrap().split(pane_grid::Axis::Horizontal, pane, monitor).unwrap();
+                    }
+                    else {
+                        let first = self.monitors.as_ref().unwrap().iter().map(|(p, _)| *p).next().unwrap();
+                        self.monitors.as_mut().unwrap().split(pane_grid::Axis::Horizontal, first, monitor);
+                    }
+                }
+                return Task::done(MainMessage::Save);
+            },
+            Message::ToggleIpVisible(name, state) => {
+                if let Some((_, m)) = self.monitors.as_mut().unwrap().iter_mut().find(|(_, m)| m.name == name) {
+                    m.show_ip = state;
+                }
+                else if let Some(m) = self.get_mut_hidden(&name) {
+                    m.show_ip = state;
+                }
+            }
+        }
+
+        Task::none()
+    }
+
+    pub fn get_mut_hidden(&mut self, name: &str) -> Option<&mut Monitor> {
+        let i = self.hidden.iter().position(|(_, m)| m.name == name)?;
+        self.hidden.get_mut(i).map(|(_, m)| m)
+    }
+
+    pub fn exists(&self, pane: pane_grid::Pane) -> bool {
+        match self.monitors.as_ref() {
+            None => false,
+            Some(monitors) => {
+                monitors.iter().any(|(p, _)| *p == pane)
+            },
+        }
+    }
+
+    pub fn iter(&self) -> Option<impl Iterator<Item = (&pane_grid::Pane, &Monitor)>> {
+        Some(
+            self.monitors.as_ref()?.iter()
+            .chain(
+                self.hidden.iter().map(|(p, m)| (p, m))
+            )
+        )
+    }
+
+    pub fn view(&self) -> Element<'_, Message> {
+        if let Some(monitors) = &self.monitors {
+            pane_grid(monitors, |pane, monitor, is_maximised| {
+                pane_grid::Content::new(monitor.view(pane, is_maximised))
+                .title_bar(
+                    pane_grid::TitleBar::new(
+                        container(
+                            text(&monitor.name)
+                        )
+                        .padding(Padding::default().horizontal(10).vertical(3))
+                    )
+                    .style(|theme: &iced::Theme| {
+                        let palette = theme.extended_palette();
+
+                        container::Style {
+                            background: Some(palette.background.weaker.color.into()),
+                            ..Default::default()
+                        }
+                    })
+                )
+            })
+            .height(Length::Fill)
+            .width(Length::Fill)
+            .spacing(5)
+            .on_drag(Message::Dragged)
+            .on_resize(5, Message::Resize)
+            .style(|theme| {
+                let palette = theme.extended_palette();
+                pane_grid::Style {
+                    hovered_split: pane_grid::Line {
+                        color: palette.primary.weak.color,
+                        width: 2.
+                    },
+                    ..pane_grid::default(theme)
+                }
+            })
+            .into()
+        }
+        else {
+            container(
+                text("Додайте нові монітори, щоб вони з'явились у робочій області")
+                .size(24)
+            )
+            .center(Length::Fill)
+            .into()
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
+pub struct Monitor {
+    pub name: String,
+    pub ip: SocketAddrV4,
+    pub measurements: Vec<Measurement>,
+    pub hidden: bool,
+    #[serde(skip)]
+    pub show_ip: bool,
+    #[serde(skip)]
+    plot: PlotWidget,
+}
+
+impl Default for Monitor {
+    fn default() -> Self {
+        Self {
+            ip: SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 8000),
+            name: Default::default(),
+            measurements: Default::default(),
+            hidden: Default::default(),
+            show_ip: Default::default(),
+            plot: Default::default(),
+        }
+    }
+}
+
+impl Debug for Monitor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Monitor")
+        .field("name", &self.name)
+        .field("ip", &self.ip)
+        .field("measurements", &"...")
+        .finish()
+    }
+}
+
+impl Clone for Monitor {
+    fn clone(&self) -> Self {
+        Self {
+            name: self.name.clone(),
+            ip: self.ip,
+            measurements: self.measurements.clone(),
+            show_ip: self.show_ip,
+            hidden: self.hidden,
+            plot: PlotWidget::default(),
+        }
+    }
+}
+
+impl Monitor {
+    const LABEL: &str = "series_label";
+    const LAST_HOURS: i64 = -6;
+
+    pub fn new(name: String, ip: SocketAddrV4) -> Self {
+        Self {
+            name,
+            ip,
+            measurements: Vec::new(),
+            plot: Default::default(),
+            hidden: false,
+            show_ip: false,
+        }
+    }
+
+    fn update(&mut self, msg: Option<PlotUiMessage>) {
+        if let Some(plot_msg) = msg {
+            self.plot.update(plot_msg);
+        }
+    }
+
+    fn clear_plot(&mut self) {
+        self.plot.remove_series(Self::LABEL);
+    }
+
+    fn gen_series(&self, data: &[Measurement]) -> Vec<Series> {
+        let end = Local::now();
+        let start = end - TimeDelta::try_hours(Self::LAST_HOURS).unwrap();
+
+        let battery_v_points = data.iter()
+        .map(|m| [get_time_point(start, end, m.dt), m.battery_v])
+        .collect::<Vec<_>>();
+
+        let battery_v_series = Series::line_only(battery_v_points, iced_plot::LineStyle::Solid)
+        .with_color(Color::from_rgb(0., 0., 0.8))
+        .with_label(Self::LABEL);
+
+        vec![battery_v_series]
+    }
+
+    fn draw_data(&mut self) {
+        self.clear_plot();
+
+        let end = Local::now();
+        let start = end - TimeDelta::try_hours(Self::LAST_HOURS).unwrap();
+        self.plot.set_x_axis_formatter(Arc::new(move |tick| format_plot_time_display(start, end, tick.value)));
+
+        let data = &self.measurements;
+        if !data.is_empty() {
+            for s in self.gen_series(data) {
+                self.plot.add_series(s).unwrap();
+            }
+        }
+    }
+
+    fn update_measurements(&mut self, measurement: Vec<Measurement>) {
+        let new = self.diff(&measurement);
+        self.measurements.extend_from_slice(new);
+        println!("{:?}", &self.measurements);
+        self.draw_data();
+    }
+
+    fn last_measurement(&self) -> Option<&Measurement> {
+        self.measurements.last()
+    }
+
+    fn view(&self, pane: pane_grid::Pane, _maximised: bool) -> Element<'_, Message> {        
+        mouse_area(
+            container(
+                Stack::new()
+                .push(
+                    self.plot.view().map(move |msg| Message::PlotMessage(pane, msg))
+                )
+                .push_maybe(
+                    self.last_measurement().map(|m| container(
+                        m.view()
+                    )
+                    .padding(Padding::ZERO.top(35).left(30))
+                    )
+                )
+                .width(Length::Fill)
+                .height(Length::Fill)
+            )
+            .center(Length::Fill)
+            // .style(style::pane_container)
+        )
+        .on_double_click(Message::Maximize(pane))
+        .into()
+    }
+
+    /// Returns a slice from `new`, beginning from data which is the last in `self`.
+    /// The comparison is done assuming that all [`Measurement`]s are stored in chronological order.
+    pub fn diff<'a>(&self, new: &'a [Measurement]) -> &'a [Measurement] {
+        let last_measure_time = match self.measurements.last() {
+            Some(m) => m.dt,
+            None => return new,
+        };
+        let index = match new.binary_search_by(|m| m.dt.cmp(&last_measure_time)) {
+            Ok(i) => i,
+            Err(i) => i,
+        };
+
+        &new[index + 1..]
+    }
+}
+
+impl Measurement {
+    pub fn view<'a, Message>(&'a self) -> Element<'a, Message>
+    where Message: 'a
+    {
+        Column::new()
+        .spacing(3)
+        .push(text(format!("Режим роботи: {}", self.work_mode)))
+        .push(text(format!("Напруга акумулятора: {} В", self.battery_v)))
+        .push(text(format!("Вихідна напруга: {} В", self.output_v)))
+        .push(text(format!("Вхідна напруга: {} В", self.input_v)))
+        .push(text(format!("Сила струму: {} А", self.force_a)))
+        .push(text(format!("Потужність: {} Вт", self.power_w)))
+        .push(text(format!("Навантаження: {} Вт", self.usage_w)))
+        .push(text(format!("Вихідна частота: {} Гц", self.output_hz)))
+        .push(text(format!("Вхідна частота: {} Гц", self.input_hz)))
+        .into()
+    }
+}
+
+/// Returns `current` position in range [0.; 100.] between `start` and `end`
+fn get_time_point(start: DateTime<Local>, end: DateTime<Local>, current: DateTime<Local>) -> f64 {
+    let total = (start - end).as_seconds_f64();
+    let value = (current - start).as_seconds_f64();
+
+    value / total * 100.
+}
+
+/// Reverse to [`get_time_point`] because plot library
+fn format_plot_time_display(start: DateTime<Local>, end: DateTime<Local>, value: f64) -> String {
+    let total = start - end;
+    let delta = TimeDelta::try_seconds((value / 100. * total.as_seconds_f64()) as i64).unwrap();
+    (start + delta).format("%H:%M:%S").to_string()
+}
