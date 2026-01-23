@@ -2,16 +2,17 @@
 name = "electricity_monitor"
 version = "0.1.0"
 edition = "2024"
+build = "build.rs"
 
 [workspace]
 members = [
-    "./tester"
+    "tester",
 ]
 
 [dependencies]
 derive_more = { version = "2.1.1", features = ["display"] }
 futures = "0.3.31"
-iced_plot = { version = "0.2.0", git = "https://github.com/ModernType/iced_plot_wasm_time.git"}
+iced_plot = { version = "0.2.0", git = "https://github.com/ModernType/iced_plot_wasm_time.git", branch = "wasm-shader-fix"}
 iced_runtime = "0.14.0"
 pest = "2.8.5"
 pest_derive = "2.8.5"
@@ -26,6 +27,9 @@ chrono = { version = "0.4.43", features = ["serde"] }
 console_error_panic_hook = "0.1.7"
 gloo-storage = "0.3.0"
 chrono = { version = "0.4.43", features = ["serde", "wasmbind"] }
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winresource = "*"
 
 [dependencies.iced]
 version = "0.14"

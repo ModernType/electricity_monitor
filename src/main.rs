@@ -1,4 +1,4 @@
-use iced::Font;
+use iced::{Font, Size, window};
 
 use crate::ui::App;
 
@@ -18,6 +18,11 @@ fn main() {
         App::view
     )
     .theme(App::theme)
+    .window(window::Settings {
+        icon: Some(window::icon::from_rgba(include_bytes!("icon.dat").to_vec(), 512, 512).unwrap()),
+        min_size: Some(Size::new(400.0, 300.0)),
+        ..Default::default()
+    })
     .font(include_bytes!("ui/icons/MaterialIcons-Regular.ttf"))
     .font(include_bytes!("Roboto-VariableFont.ttf"))
     .default_font(Font::with_name("Roboto"))
