@@ -31,6 +31,7 @@ use super::Message as MainMessage;
 pub struct SideMenu {
     pub show: Animation<bool>,
     pub now: Instant,
+    pub mode_selected: iced::theme::Mode,
 }
 
 impl Default for SideMenu {
@@ -40,6 +41,7 @@ impl Default for SideMenu {
                 .quick()
                 .easing(iced::animation::Easing::EaseInOut),
             now: iced::time::Instant::now(),
+            mode_selected: iced::theme::Mode::Light,
         }
     }
 }
@@ -60,6 +62,9 @@ impl SideMenu {
             Message::EditMonitor(name, addr) => {
                 Task::done(super::add_monitor::Message::OpenEdit(name, addr).into())
             },
+            Message::ChangeTheme(mode) => {
+                Task::done(MainMessage::ChangeTheme(mode))
+            }
         }
     }
 
@@ -96,8 +101,24 @@ impl SideMenu {
                     )
                 )
                 .push(
-                    button("Додати монітор")
-                    .on_press(Message::AddMonitor)
+                    Row::new()
+                    .align_y(Alignment::Center)
+                    .spacing(20)
+                    .push(
+                        button(
+                            match self.mode_selected {
+                                iced::theme::Mode::Light | iced::theme::Mode::None => icon!(light_mode),
+                                iced::theme::Mode::Dark => icon!(dark_mode),
+                            }
+                            .size(32)
+                        )
+                        .style(button::subtle)
+                        .on_press(Message::ChangeTheme(opposite_mode(self.mode_selected)))
+                    )
+                    .push(
+                        button("Додати монітор")
+                        .on_press(Message::AddMonitor)
+                    )
                 )
                 .push_maybe(
                     monitors.map(|monitors| scrollable(
@@ -199,6 +220,7 @@ pub enum Message {
     Animate,
     AddMonitor,
     Toggle(Pane, bool),
+    ChangeTheme(iced::theme::Mode),
     ShowIp(SocketAddrV4, bool),
     EditMonitor(String, SocketAddrV4),
 }
@@ -206,5 +228,12 @@ pub enum Message {
 impl From<Message> for MainMessage {
     fn from(value: Message) -> Self {
         Self::SideMenuMessage(value)
+    }
+}
+
+fn opposite_mode(mode: iced::theme::Mode) -> iced::theme::Mode {
+    match mode {
+        iced::theme::Mode::Light | iced::theme::Mode::None => iced::theme::Mode::Dark,
+        iced::theme::Mode::Dark => iced::theme::Mode::Light,
     }
 }

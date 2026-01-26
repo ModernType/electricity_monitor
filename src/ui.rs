@@ -118,6 +118,7 @@ impl App {
                 Task::done(side_menu::Message::Animate.into())
             },
             Message::ChangeTheme(mode) => {
+                self.side_menu.mode_selected = mode;
                 self.theme = match mode {
                     iced::theme::Mode::Light | iced::theme::Mode::None => iced::Theme::CatppuccinLatte,
                     iced::theme::Mode::Dark => iced::Theme::CatppuccinMocha,
