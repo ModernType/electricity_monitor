@@ -40,3 +40,10 @@ features = [
 [features]
 default = []
 hot = ["iced/hot"]
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+opt-level = "z"
+strip = true
