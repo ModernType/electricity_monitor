@@ -35,7 +35,7 @@ impl Client {
             .into_iter()
             .for_each(|(p, body)| {
                 if let Ok(body) = body {
-                    map.insert(p, crate::data::read_response(&body).unwrap());
+                    map.insert(p, crate::data::read_response(&body));
                 }
             });
 

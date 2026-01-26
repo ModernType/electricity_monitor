@@ -116,7 +116,10 @@ impl SideMenu {
                         .on_press(Message::ChangeTheme(opposite_mode(self.mode_selected)))
                     )
                     .push(
-                        button("Додати монітор")
+                        button(
+                            text("Додати монітор")
+                            .wrapping(text::Wrapping::None)
+                        )
                         .on_press(Message::AddMonitor)
                     )
                 )

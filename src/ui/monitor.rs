@@ -1,11 +1,13 @@
 use std::{fmt::Debug, net::{Ipv4Addr, SocketAddrV4}, sync::Arc};
 use chrono::{DateTime, Local, TimeDelta};
-use iced::{Border, Color, Element, Length, Padding, Task, widget::{Column, Stack, container, mouse_area, pane_grid, text}};
-use iced_plot::{PlotUiMessage, PlotWidget, Series};
+use iced::{Alignment, Border, Color, Element, Length, Padding, Task, widget::{Column, Row, Stack, button, container, mouse_area, pane_grid, text}};
+use iced_plot::{PlotUiMessage, PlotWidget, PlotWidgetBuilder, Series};
 use serde::{Deserialize, Serialize};
-use crate::{data::Measurement, ui::ext::PushMaybe};
+use crate::{data::Measurement, icon, ui::ext::PushMaybe};
 
 use super::Message as MainMessage;
+
+const LAST_HOURS: i64 = 1;
 
 #[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant, clippy::enum_variant_names)]
@@ -19,6 +21,8 @@ pub enum Message {
     PlotMessage(pane_grid::Pane, PlotUiMessage),
     Toggle(pane_grid::Pane, bool),
     ToggleIpVisible(SocketAddrV4, bool),
+    ShowMeasurement(pane_grid::Pane, bool),
+    LockedChanged(pane_grid::Pane, bool),
 }
 
 impl From<Message> for MainMessage {
@@ -149,7 +153,16 @@ impl MonitorLayout {
                 else if let Some(m) = self.get_mut_hidden(name) {
                     m.show_ip = state;
                 }
-            }
+            },
+            Message::ShowMeasurement(pane, state) => {
+                let monitor = self.monitors.as_mut().unwrap().get_mut(pane).unwrap();
+                monitor.show_last_measurement = state;
+            },
+            Message::LockedChanged(pane, state) => {
+                let monitor = self.monitors.as_mut().unwrap().get_mut(pane).unwrap();
+                monitor.locked = state;
+                monitor.plot.autoscale_on_updates(state);
+            },
         }
 
         Task::none()
@@ -194,11 +207,35 @@ impl MonitorLayout {
     pub fn view(&self) -> Element<'_, Message> {
         if let Some(monitors) = &self.monitors {
             pane_grid(monitors, |pane, monitor, is_maximised| {
+                let show_measurement = monitor.show_last_measurement;
+                let locked = monitor.locked;
                 pane_grid::Content::new(monitor.view(pane, is_maximised))
                 .title_bar(
                     pane_grid::TitleBar::new(
                         container(
-                            text(&monitor.name)
+                            Row::new()
+                            .align_y(Alignment::Center)
+                            .spacing(10)
+                            .push(
+                                text(&monitor.name)
+                            )
+                            .push(
+                                button(icon!(list_alt))
+                                .style(button::subtle)
+                                .on_press(Message::ShowMeasurement(pane, !show_measurement))
+                            )
+                            .push(
+                                button(
+                                    if locked {
+                                        icon!(lock)
+                                    }
+                                    else {
+                                        icon!(lock_open)
+                                    }
+                                )
+                                .style(button::subtle)
+                                .on_press(Message::LockedChanged(pane, !locked))
+                            )
                         )
                         .padding(Padding::default().horizontal(10).vertical(3))
                     )
@@ -247,6 +284,8 @@ pub struct Monitor {
     pub ip: SocketAddrV4,
     pub measurements: Vec<Measurement>,
     pub hidden: bool,
+    pub locked: bool,
+    pub show_last_measurement: bool,
     #[serde(skip)]
     pub show_ip: bool,
     #[serde(skip)]
@@ -261,7 +300,16 @@ impl Default for Monitor {
             measurements: Default::default(),
             hidden: Default::default(),
             show_ip: Default::default(),
-            plot: Default::default(),
+            show_last_measurement: true,
+            locked: true,
+            plot: PlotWidgetBuilder::default()
+            .with_tooltips(true)
+            .with_tooltip_provider(|t| format!("{} - {} {}", format_plot_time_display(t.x), t.y, measure_from_label(&t.series_label)))
+            .with_autoscale_on_updates(true)
+            .with_cursor_overlay(false)
+            .with_x_lim(0., 100.)
+            .build()
+            .unwrap(),
         }
     }
 }
@@ -284,7 +332,7 @@ impl Clone for Monitor {
             measurements: self.measurements.clone(),
             show_ip: self.show_ip,
             hidden: self.hidden,
-            plot: PlotWidget::default(),
+            ..Default::default()
         }
     }
 }
@@ -293,16 +341,12 @@ impl Monitor {
     const LABEL_BATTERY: &str = "Напруга батареї, В";
     const LABEL_INPUT: &str = "Напруга входу, В";
     const LABEL_USAGE: &str = "Навантаження, Вт";
-    const LAST_HOURS: i64 = -6;
 
     pub fn new(name: String, ip: SocketAddrV4) -> Self {
         Self {
             name,
             ip,
-            measurements: Vec::new(),
-            plot: Default::default(),
-            hidden: false,
-            show_ip: false,
+            ..Default::default()
         }
     }
 
@@ -319,30 +363,27 @@ impl Monitor {
     }
 
     fn gen_series(&self, data: &[Measurement]) -> Vec<Series> {
-        let end = Local::now();
-        let start = end - TimeDelta::try_hours(Self::LAST_HOURS).unwrap();
-
         let battery_v_points = data.iter()
-        .map(|m| [get_time_point(start, end, m.dt), m.battery_v])
+        .map(|m| [get_time_point(m.dt), m.battery_v])
         .collect::<Vec<_>>();
 
         let input_v_points = data.iter()
-            .map(|m| [get_time_point(start, end, m.dt), m.input_v])
+            .map(|m| [get_time_point(m.dt), m.input_v])
             .collect::<Vec<_>>();
 
         let usage_w_points = data.iter()
-            .map(|m| [get_time_point(start, end, m.dt), m.usage_w])
+            .map(|m| [get_time_point(m.dt), m.usage_w])
             .collect::<Vec<_>>();
 
-        let battery_v_series = Series::line_only(battery_v_points, iced_plot::LineStyle::Solid)
+        let battery_v_series = Series::new(battery_v_points, iced_plot::MarkerStyle::circle(4.), iced_plot::LineStyle::Solid)
         .with_color(Color::from_rgb(0.6, 0., 0.))
         .with_label(Self::LABEL_BATTERY);
 
-        let input_v_series = Series::line_only(input_v_points, iced_plot::LineStyle::Solid)
+        let input_v_series = Series::new(input_v_points, iced_plot::MarkerStyle::circle(4.), iced_plot::LineStyle::Solid)
         .with_color(Color::from_rgb(0., 0.6, 0.))
         .with_label(Self::LABEL_INPUT);
 
-        let usage_w_series = Series::line_only(usage_w_points, iced_plot::LineStyle::Solid)
+        let usage_w_series = Series::new(usage_w_points, iced_plot::MarkerStyle::circle(4.), iced_plot::LineStyle::Solid)
         .with_color(Color::from_rgb(0., 0., 0.6))
         .with_label(Self::LABEL_USAGE);
 
@@ -352,9 +393,7 @@ impl Monitor {
     fn draw_data(&mut self) {
         self.clear_plot();
 
-        let end = Local::now();
-        let start = end - TimeDelta::try_hours(Self::LAST_HOURS).unwrap();
-        self.plot.set_x_axis_formatter(Arc::new(move |tick| format_plot_time_display(start, end, tick.value)));
+        self.plot.set_x_axis_formatter(Arc::new(move |tick| format_plot_time_display(tick.value)));
 
         let data = &self.measurements;
         if !data.is_empty() {
@@ -370,7 +409,7 @@ impl Monitor {
     }
 
     fn last_measurement(&self) -> Option<&Measurement> {
-        self.measurements.last()
+        self.show_last_measurement.then_some(self.measurements.last()?)
     }
 
     fn view(&self, pane: pane_grid::Pane, _maximised: bool) -> Element<'_, Message> {        
@@ -423,16 +462,28 @@ impl Measurement {
 }
 
 /// Returns `current` position in range [0.; 100.] between `start` and `end`
-fn get_time_point(start: DateTime<Local>, end: DateTime<Local>, current: DateTime<Local>) -> f64 {
-    let total = (start - end).as_seconds_f64();
+fn get_time_point(current: DateTime<Local>) -> f64 {
+    let end = Local::now(); // 100.
+    let start = end - TimeDelta::try_hours(LAST_HOURS).unwrap(); // 0.
+    let total = (end - start).as_seconds_f64();
     let value = (current - start).as_seconds_f64();
 
     value / total * 100.
 }
 
 /// Reverse to [`get_time_point`] because plot library
-fn format_plot_time_display(start: DateTime<Local>, end: DateTime<Local>, value: f64) -> String {
-    let total = start - end;
-    let delta = TimeDelta::try_seconds((value / 100. * total.as_seconds_f64()) as i64).unwrap();
+fn format_plot_time_display(value: f64) -> String {
+    let start = Local::now() - TimeDelta::try_hours(LAST_HOURS).unwrap();
+    let total = 3600.;
+    let delta = TimeDelta::try_seconds((value / 100. * total) as i64).unwrap();
     (start + delta).format("%H:%M:%S").to_string()
+}
+
+fn measure_from_label(label: &str) -> &str {
+    match label {
+        Monitor::LABEL_BATTERY => "В",
+        Monitor::LABEL_INPUT => "В",
+        Monitor::LABEL_USAGE => "Вт",
+        _ => "",
+    }
 }

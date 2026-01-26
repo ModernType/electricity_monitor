@@ -82,10 +82,10 @@ struct DataKeyValue {
     value: f64,
 }
 
-pub fn read_response(s: &str) -> Option<Measurement> {
+pub fn read_response(s: &str) -> Measurement {
     let mut measurement = Measurement::default();
 
-    let response: JsonResponse = serde_json::from_str(s).ok()?;
+    let response: JsonResponse = serde_json::from_str(s).inspect_err(|e| println!("Error parsing {s}: {e}")).unwrap();
     response.message.into_iter()
     .filter_map(|v| (v.key == 5).then(|| v.value))
     .flatten()
@@ -104,5 +104,5 @@ pub fn read_response(s: &str) -> Option<Measurement> {
         }
     });
 
-    Some(measurement)
+    measurement
 }

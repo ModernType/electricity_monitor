@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use iced::{Font, Size, window};
 
 use crate::ui::App;
@@ -26,6 +28,8 @@ fn main() {
     .font(include_bytes!("ui/icons/MaterialIcons-Regular.ttf"))
     .font(include_bytes!("Roboto-VariableFont.ttf"))
     .default_font(Font::with_name("Roboto"))
+    .title("Electricity Monitor")
+    .exit_on_close_request(false)
     .run()
     .unwrap()
 }

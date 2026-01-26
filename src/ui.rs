@@ -2,6 +2,7 @@
 use std::time::Duration;
 use std::{collections::BTreeMap, net::SocketAddrV4};
 
+use iced::{Color, Shadow};
 use iced::time::Instant;
 use iced::{Element, Length, Subscription, Task, widget::{Stack, button, container, pane_grid::Pane}};
 
@@ -37,7 +38,8 @@ pub enum Message {
     AddMonitor(String, SocketAddrV4, Option<SocketAddrV4>),
     Save,
     Animate,
-    ChangeTheme(iced::theme::Mode)
+    ChangeTheme(iced::theme::Mode),
+    Exit,
 }
 
 
@@ -124,7 +126,11 @@ impl App {
                     iced::theme::Mode::Dark => iced::Theme::CatppuccinMocha,
                 };
                 Task::none()
-            }
+            },
+            Message::Exit => {
+                self.save();
+                iced::exit()
+            },
         }
     }
 
@@ -149,6 +155,11 @@ impl App {
                     .width(Length::Shrink)
                     .height(Length::Shrink)
                 )
+                .style(|theme, status| {
+                    let mut style = button::primary(theme, status);
+                    style.shadow = Shadow { blur_radius: 10., color: Color::BLACK.scale_alpha(0.35), offset: iced::Vector::new(0., 0.) };
+                    style
+                })
                 .on_press(Message::ShowSideMenu(!self.side_menu.show.value()))
             )
             .padding(20)
@@ -173,6 +184,7 @@ impl App {
             iced::time::every(Duration::from_secs(60)).map(|_| Message::RequestData),
             if self.is_animating() { iced::window::frames().map(|_| Message::Animate) } else { Subscription::none() },
             iced::system::theme_changes().map(Message::ChangeTheme),
+            iced::window::close_requests().map(|_| Message::Exit)
         ])
     }
 
