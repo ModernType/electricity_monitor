@@ -1,6 +1,8 @@
 use std::{fs::File, io::{Read, Write}};
-
+use chrono::{Local, TimeDelta};
 use crate::ui::{App, Monitor};
+
+const LAST_HOURS: i64 = 24;
 
 impl App {
     pub fn save(&self) {
@@ -10,8 +12,13 @@ impl App {
             .truncate(true)
             .open("data.ron")
             .unwrap();
+
+        let day_earlier = Local::now() - TimeDelta::try_hours(LAST_HOURS).unwrap();
+
         let monitors = match self.monitor_view.iter() {
-            Some(iter) => iter.map(|(_, m)| m).collect::<Vec<_>>(),
+            Some(iter) => iter.flat_map(|(_, m)| &m.measurements)
+            .filter(|m| m.dt > day_earlier)
+            .collect::<Vec<_>>(),
             None => Vec::new()
         };
         let s = ron::ser::to_string_pretty(&monitors, Default::default()).unwrap();
