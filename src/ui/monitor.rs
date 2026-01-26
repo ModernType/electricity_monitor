@@ -11,13 +11,14 @@ use super::Message as MainMessage;
 #[allow(clippy::large_enum_variant, clippy::enum_variant_names)]
 pub enum Message {
     AddMonitor(Monitor),
+    DeleteMonitor(SocketAddrV4),
     Dragged(pane_grid::DragEvent),
     Resize(pane_grid::ResizeEvent),
     Maximize(pane_grid::Pane),
     UpdatePlot(pane_grid::Pane, Vec<Measurement>),
     PlotMessage(pane_grid::Pane, PlotUiMessage),
     Toggle(pane_grid::Pane, bool),
-    ToggleIpVisible(String, bool),
+    ToggleIpVisible(SocketAddrV4, bool),
 }
 
 impl From<Message> for MainMessage {
@@ -78,6 +79,20 @@ impl MonitorLayout {
                     }
                 }
             },
+            Message::DeleteMonitor(addr) => {
+                let mut iter = self.monitors.as_mut().unwrap().iter_mut();
+                let res = iter.find(|(_, m)| m.ip == addr).map(|(p, _)| *p);
+                drop(iter);
+                if let Some(pane) = res {
+                    self.monitors.as_mut().unwrap().close(pane);
+                }
+                else {
+                    let i = self.hidden.iter().position(|v| v.1.ip == addr);
+                    if let Some(i) = i {
+                        self.hidden.swap_remove(i);
+                    }
+                }
+            },
             Message::Dragged(drag_event) => {
                 if let pane_grid::DragEvent::Dropped { pane, target } = drag_event {
                     let state = self.monitors.as_mut().unwrap();
@@ -128,10 +143,10 @@ impl MonitorLayout {
                 return Task::done(MainMessage::Save);
             },
             Message::ToggleIpVisible(name, state) => {
-                if let Some((_, m)) = self.monitors.as_mut().unwrap().iter_mut().find(|(_, m)| m.name == name) {
+                if let Some((_, m)) = self.monitors.as_mut().unwrap().iter_mut().find(|(_, m)| m.ip == name) {
                     m.show_ip = state;
                 }
-                else if let Some(m) = self.get_mut_hidden(&name) {
+                else if let Some(m) = self.get_mut_hidden(name) {
                     m.show_ip = state;
                 }
             }
@@ -140,8 +155,12 @@ impl MonitorLayout {
         Task::none()
     }
 
-    pub fn get_mut_hidden(&mut self, name: &str) -> Option<&mut Monitor> {
-        let i = self.hidden.iter().position(|(_, m)| m.name == name)?;
+    pub fn find(&mut self, addr: SocketAddrV4) -> Option<&mut Monitor> {
+        self.iter_mut()?.find(|(_, m)| m.ip == addr).map(|(_, m)| m)
+    }
+
+    pub fn get_mut_hidden(&mut self, addr: SocketAddrV4) -> Option<&mut Monitor> {
+        let i = self.hidden.iter().position(|(_, m)| m.ip == addr)?;
         self.hidden.get_mut(i).map(|(_, m)| m)
     }
 
@@ -159,6 +178,15 @@ impl MonitorLayout {
             self.monitors.as_ref()?.iter()
             .chain(
                 self.hidden.iter().map(|(p, m)| (p, m))
+            )
+        )
+    }
+
+    pub fn iter_mut(&mut self) -> Option<impl Iterator<Item = (&pane_grid::Pane, &mut Monitor)>> {
+        Some(
+            self.monitors.as_mut()?.iter_mut()
+            .chain(
+                self.hidden.iter_mut().map(|(p, m)| (&*p, m))
             )
         )
     }

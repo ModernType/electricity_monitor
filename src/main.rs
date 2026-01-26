@@ -20,7 +20,7 @@ fn main() {
     .theme(App::theme)
     .window(window::Settings {
         icon: Some(window::icon::from_rgba(include_bytes!("icon.dat").to_vec(), 512, 512).unwrap()),
-        min_size: Some(Size::new(400.0, 300.0)),
+        min_size: Some(Size::new(800.0, 600.0)),
         ..Default::default()
     })
     .font(include_bytes!("ui/icons/MaterialIcons-Regular.ttf"))

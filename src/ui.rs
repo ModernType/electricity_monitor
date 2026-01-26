@@ -34,7 +34,7 @@ pub enum Message {
     ShowSideMenu(bool),
     RequestData,
     DataRecieved(BTreeMap<Pane, Vec<Measurement>>),
-    AddMonitor(String, SocketAddrV4),
+    AddMonitor(String, SocketAddrV4, Option<SocketAddrV4>),
     Save,
     Animate,
     ChangeTheme(iced::theme::Mode)
@@ -82,8 +82,17 @@ impl App {
                 self.side_menu.show.go_mut(state, now);
                 self.side_menu.update(side_menu::Message::Animate)
             },
-            Message::AddMonitor(name, ip) => {
-                self.monitor_view.update(monitor::Message::AddMonitor(Monitor::new(name, ip)))
+            Message::AddMonitor(name, ip, edit) => {
+                if let Some(addr) = edit {
+                    if let Some(m) = self.monitor_view.find(addr) {
+                        m.name = name;
+                        m.ip = ip;
+                    }
+                    Task::none()
+                }
+                else {
+                    self.monitor_view.update(monitor::Message::AddMonitor(Monitor::new(name, ip)))
+                }
             },
             Message::RequestData => {
                 println!("Requesting...");

@@ -1,6 +1,6 @@
 use std::net::{Ipv4Addr, SocketAddrV4};
 
-use iced::{Alignment, Border, Color, Element, Length, Task, widget::{Column, Row, button, container, mouse_area, pane_grid::Pane, space, text, text_input}};
+use iced::{Alignment, Border, Color, Element, Length, Task, widget::{Column, Row, button, container, mouse_area, space, text, text_input}};
 
 use super::Message as MainMessage;
 
@@ -10,6 +10,8 @@ pub enum Message {
     NameChanged(String),
     IpChanged(String),
     Add,
+    OpenEdit(String, SocketAddrV4),
+    Delete,
 }
 
 impl From<Message> for MainMessage {
@@ -19,7 +21,7 @@ impl From<Message> for MainMessage {
 }
 
 pub struct AddMonitor {
-    pub editing: Option<Pane>,
+    pub editing: Option<SocketAddrV4>,
     pub show: bool,
     name: String,
     ip_str: String,
@@ -64,11 +66,20 @@ impl AddMonitor {
             },
             Message::Add => {
                 if !self.ip_err {
-                    return Task::batch([
-                        Task::done(super::Message::AddMonitor(self.name.clone(), self.ip)),
-                        Task::done(super::Message::ShowAddMonitor(false)),
-                    ])
+                    self.show = false;
+                    return Task::done(super::Message::AddMonitor(self.name.clone(), self.ip, self.editing.take()))
                 }
+            },
+            Message::OpenEdit(name, addr) => {
+                self.show = true;
+                self.name = name;
+                self.ip = addr;
+                self.ip_str = addr.to_string();
+                self.editing = Some(addr);
+            },
+            Message::Delete => {
+                self.show = false;
+                return Task::done(super::monitor::Message::DeleteMonitor(self.editing.take().unwrap()).into());
             },
         }
 
@@ -83,7 +94,14 @@ impl AddMonitor {
                     .align_x(Alignment::Center)
                     .spacing(10)
                     .push(
-                        text("Додати монітор")
+                        text(
+                            if self.editing.is_some() {
+                                "Змінити монітор"
+                            }
+                            else {
+                                "Додати монітор"
+                            }
+                        )
                         .size(20)
                     )
                     .push(
@@ -97,12 +115,26 @@ impl AddMonitor {
                         Row::new()
                         .spacing(15)
                         .push(
-                            button("Відмінити")
-                            .style(button::secondary)
-                            .on_press(Message::Close)
+                            if self.editing.is_some() {
+                                button("Видалити")
+                                .style(button::danger)
+                                .on_press(Message::Delete)
+                            }
+                            else {
+                                button("Відмінити")
+                                .style(button::secondary)
+                                .on_press(Message::Close)
+                            }
                         )
                         .push(
-                            button("Додати")
+                            button(
+                                if self.editing.is_some() {
+                                    "Змінити"
+                                }
+                                else {
+                                    "Додати"
+                                }
+                            )
                             .style(button::primary)
                             .on_press(Message::Add)
                         )
@@ -136,6 +168,7 @@ fn edit_field<'a>(name: &'a str, value: &'a str, message: impl Fn(String) -> Mes
     .push(
         text_input(name, value)
         .on_input(message)
+        .on_submit(Message::Add)
     )
     .into()
 }

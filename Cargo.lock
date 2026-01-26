@@ -936,6 +936,7 @@ dependencies = [
  "reqwest",
  "ron",
  "serde",
+ "serde_json",
  "winresource",
 ]
 
@@ -1752,9 +1753,10 @@ dependencies = [
 [[package]]
 name = "iced_plot"
 version = "0.2.0"
-source = "git+https://github.com/ModernType/iced_plot_wasm_time.git?branch=wasm-shader-fix#526b86aecd84c6bfaff85e900e4c7f93a7a12b5f"
+source = "git+https://github.com/donkeyteethUX/iced_plot.git#03d66611b972aa87decde9d901bdbfae84e7357d"
 dependencies = [
  "bytemuck",
+ "getrandom 0.3.4",
  "glam 0.30.10",
  "iced",
 ]

@@ -1,3 +1,6 @@
+use std::net::SocketAddrV4;
+
+use iced::Padding;
 use iced::time::Instant;
 
 use iced::Alignment;
@@ -44,19 +47,20 @@ impl Default for SideMenu {
 impl SideMenu {
     pub fn update(&mut self, message: Message) -> Task<MainMessage> {
         match message {
-            Message::Animate => (),
+            Message::Animate => Task::none(),
             Message::AddMonitor => {
-                return Task::done(super::Message::ShowAddMonitor(true))
+                Task::done(super::Message::ShowAddMonitor(true))
             },
             Message::Toggle(pane, hidden) => {
-                return Task::done(super::monitor::Message::Toggle(pane, hidden).into())
+                Task::done(super::monitor::Message::Toggle(pane, hidden).into())
             },
             Message::ShowIp(pane, state) => {
-                return Task::done(super::monitor::Message::ToggleIpVisible(pane, state).into())
+                Task::done(super::monitor::Message::ToggleIpVisible(pane, state).into())
+            },
+            Message::EditMonitor(name, addr) => {
+                Task::done(super::add_monitor::Message::OpenEdit(name, addr).into())
             },
         }
-
-        Task::none()
     }
 
     pub fn view<'a>(&'a self, monitors: Option<impl Iterator<Item = (&'a Pane, &'a Monitor)>>) -> Element<'a, Message> {
@@ -139,7 +143,6 @@ impl SideMenu {
 impl Monitor {
     fn view_menu(&self, pane: Pane) -> Element<'_, Message> {
         Row::new()
-        .spacing(5)
         .align_y(Alignment::Center)
         .push(
             text(
@@ -153,17 +156,26 @@ impl Monitor {
             .width(Length::Fill)
         )
         .push(
-            mouse_area(
-                if self.show_ip {
-                    icon!(visibility)
-                }
-                else {
-                    icon!(visibility_off)
-                }
+            container(
+                mouse_area(
+                    if self.show_ip {
+                        icon!(visibility)
+                    }
+                    else {
+                        icon!(visibility_off)
+                    }
+                )
+                .on_press(Message::ShowIp(self.ip, true))
+                .on_release(Message::ShowIp(self.ip, false))
+                .on_exit(Message::ShowIp(self.ip, false))
+                .interaction(iced::mouse::Interaction::Pointer)
             )
-            .on_press(Message::ShowIp(self.name.clone(), true))
-            .on_release(Message::ShowIp(self.name.clone(), false))
-            .interaction(iced::mouse::Interaction::Pointer)
+            .padding(Padding::ZERO.horizontal(8))
+        )
+        .push(
+            button(icon!(edit))
+            .style(button::subtle)
+            .on_press(Message::EditMonitor(self.name.clone(), self.ip))
         )
         .push(
             button(
@@ -187,7 +199,8 @@ pub enum Message {
     Animate,
     AddMonitor,
     Toggle(Pane, bool),
-    ShowIp(String, bool),
+    ShowIp(SocketAddrV4, bool),
+    EditMonitor(String, SocketAddrV4),
 }
 
 impl From<Message> for MainMessage {
