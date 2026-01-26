@@ -167,8 +167,10 @@ impl App {
 
     pub fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
-            #[cfg(not(feature = "hot"))]
+            #[cfg(debug_assertions)]
             iced::time::every(Duration::from_secs(5)).map(|_| Message::RequestData),
+            #[cfg(not(debug_assertions))]
+            iced::time::every(Duration::from_secs(60)).map(|_| Message::RequestData),
             if self.is_animating() { iced::window::frames().map(|_| Message::Animate) } else { Subscription::none() },
             iced::system::theme_changes().map(Message::ChangeTheme),
         ])
