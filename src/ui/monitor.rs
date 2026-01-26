@@ -1,6 +1,6 @@
 use std::{fmt::Debug, net::{Ipv4Addr, SocketAddrV4}, sync::Arc};
 use chrono::{DateTime, Local, TimeDelta};
-use iced::{Color, Element, Length, Padding, Task, widget::{Column, Stack, container, mouse_area, pane_grid, text}};
+use iced::{Border, Color, Element, Length, Padding, Task, widget::{Column, Stack, container, mouse_area, pane_grid, text}};
 use iced_plot::{PlotUiMessage, PlotWidget, Series};
 use serde::{Deserialize, Serialize};
 use crate::{data::Measurement, ui::ext::PushMaybe};
@@ -290,7 +290,9 @@ impl Clone for Monitor {
 }
 
 impl Monitor {
-    const LABEL: &str = "series_label";
+    const LABEL_BATTERY: &str = "Напруга батареї, В";
+    const LABEL_INPUT: &str = "Напруга входу, В";
+    const LABEL_USAGE: &str = "Навантаження, Вт";
     const LAST_HOURS: i64 = -6;
 
     pub fn new(name: String, ip: SocketAddrV4) -> Self {
@@ -311,7 +313,9 @@ impl Monitor {
     }
 
     fn clear_plot(&mut self) {
-        self.plot.remove_series(Self::LABEL);
+        self.plot.remove_series(Self::LABEL_BATTERY);
+        self.plot.remove_series(Self::LABEL_INPUT);
+        self.plot.remove_series(Self::LABEL_USAGE);
     }
 
     fn gen_series(&self, data: &[Measurement]) -> Vec<Series> {
@@ -322,11 +326,27 @@ impl Monitor {
         .map(|m| [get_time_point(start, end, m.dt), m.battery_v])
         .collect::<Vec<_>>();
 
-        let battery_v_series = Series::line_only(battery_v_points, iced_plot::LineStyle::Solid)
-        .with_color(Color::from_rgb(0., 0., 0.8))
-        .with_label(Self::LABEL);
+        let input_v_points = data.iter()
+            .map(|m| [get_time_point(start, end, m.dt), m.input_v])
+            .collect::<Vec<_>>();
 
-        vec![battery_v_series]
+        let usage_w_points = data.iter()
+            .map(|m| [get_time_point(start, end, m.dt), m.usage_w])
+            .collect::<Vec<_>>();
+
+        let battery_v_series = Series::line_only(battery_v_points, iced_plot::LineStyle::Solid)
+        .with_color(Color::from_rgb(0.6, 0., 0.))
+        .with_label(Self::LABEL_BATTERY);
+
+        let input_v_series = Series::line_only(input_v_points, iced_plot::LineStyle::Solid)
+        .with_color(Color::from_rgb(0., 0.6, 0.))
+        .with_label(Self::LABEL_INPUT);
+
+        let usage_w_series = Series::line_only(usage_w_points, iced_plot::LineStyle::Solid)
+        .with_color(Color::from_rgb(0., 0., 0.6))
+        .with_label(Self::LABEL_USAGE);
+
+        vec![battery_v_series, input_v_series, usage_w_series]
     }
 
     fn draw_data(&mut self) {
@@ -364,7 +384,7 @@ impl Monitor {
                     self.last_measurement().map(|m| container(
                         m.view()
                     )
-                    .padding(Padding::ZERO.top(35).left(30))
+                    .padding(Padding::ZERO.top(105).left(3))
                     )
                 )
                 .width(Length::Fill)
@@ -382,17 +402,22 @@ impl Measurement {
     pub fn view<'a, Message>(&'a self) -> Element<'a, Message>
     where Message: 'a
     {
-        Column::new()
-        .spacing(3)
-        .push(text(format!("Режим роботи: {}", self.work_mode)))
-        .push(text(format!("Напруга акумулятора: {} В", self.battery_v)))
-        .push(text(format!("Вихідна напруга: {} В", self.output_v)))
-        .push(text(format!("Вхідна напруга: {} В", self.input_v)))
-        .push(text(format!("Сила струму: {} А", self.force_a)))
-        .push(text(format!("Потужність: {} Вт", self.power_w)))
-        .push(text(format!("Навантаження: {} Вт", self.usage_w)))
-        .push(text(format!("Вихідна частота: {} Гц", self.output_hz)))
-        .push(text(format!("Вхідна частота: {} Гц", self.input_hz)))
+        container(
+            Column::new()
+            .spacing(3)
+            .push(text(format!("Режим роботи: {}", self.work_mode)))
+            .push(text(format!("Напруга акумулятора: {} В", self.battery_v)))
+            .push(text(format!("Вихідна напруга: {} В", self.output_v)))
+            .push(text(format!("Вхідна напруга: {} В", self.input_v)))
+            .push(text(format!("Навантаження: {} Вт", self.usage_w)))
+            .push(text(format!("Частота: {} Гц", self.input_hz)))
+        )
+        .style(|theme: &iced::Theme| container::Style {
+            background: Some(Color{ a: 0.7, ..theme.extended_palette().background.weaker.color }.into()),
+            border: Border::default().rounded(10),
+            ..Default::default()
+        })
+        .padding(10)
         .into()
     }
 }
