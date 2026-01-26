@@ -33,7 +33,7 @@ pub enum Message {
     ShowAddMonitor(bool),
     ShowSideMenu(bool),
     RequestData,
-    DataRecieved(BTreeMap<Pane, Vec<Measurement>>),
+    DataRecieved(BTreeMap<Pane, Measurement>),
     AddMonitor(String, SocketAddrV4, Option<SocketAddrV4>),
     Save,
     Animate,

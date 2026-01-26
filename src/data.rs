@@ -1,7 +1,5 @@
-use chrono::{DateTime, Local, NaiveTime};
+use chrono::{DateTime, Local};
 use derive_more::Display;
-use pest::Parser;
-use pest_derive::Parser;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
@@ -55,102 +53,56 @@ impl TryFrom<u8> for WorkMode {
     }
 }
 
-#[derive(Parser)]
-#[grammar = "./data.pest"]
-struct DataParser;
+impl TryFrom<f64> for WorkMode {
+    type Error = ();
 
-pub fn read_from_csv(s: &str) -> Result<Vec<Measurement>, pest::error::Error<Rule>> {
-    let records = DataParser::parse(Rule::csv, s)?;
-
-    let mut cur_data = Measurement::default();
-    let mut data = Vec::new();
-    let mut written = 0;
-
-    for record in records.into_iter().skip(1) {
-        let mut iter = record.into_inner();
-        let (time, parameter, value) = (iter.next().unwrap(), iter.next().unwrap(), iter.next().unwrap());
-        match parameter.as_str() {
-            "Режим роботи (4=line, 2=battery)" => cur_data.work_mode = WorkMode::try_from(value.as_str().parse::<u8>().unwrap()).unwrap(),
-            "Напруга батареї (V)" => cur_data.battery_v = value.as_str().parse().unwrap(),
-            "Вихідна напруга AC (V)" => cur_data.output_v = value.as_str().parse().unwrap(),
-            "Вхідна напруга AC (V)" => cur_data.input_v = value.as_str().parse().unwrap(),
-            "Струм інвертора (A)" => cur_data.force_a = value.as_str().parse().unwrap(),
-            "Потужність (W)" => cur_data.power_w = value.as_str().parse().unwrap(),
-            "Навантаження (W)" => cur_data.usage_w = value.as_str().parse().unwrap(),
-            "Вихідна частота (Hz)" => cur_data.output_hz = value.as_str().parse().unwrap(),
-            "Вхідна частота (Hz)" => cur_data.input_hz = value.as_str().parse().unwrap(),
-            _ => continue,
-        }
-        written += 1;
-        if written >= 9 {
-            let time = NaiveTime::parse_from_str(time.as_str(), "%H:%M:%S").unwrap();
-            cur_data.dt = cur_data.dt.with_time(time).unwrap();
-            data.push(std::mem::take(&mut cur_data));
-            written = 0;
-        }
+    fn try_from(value: f64) -> Result<Self, Self::Error> {
+        Self::try_from(value as u8)
     }
-
-    Ok(data)
 }
 
-#[cfg(test)]
-mod test {
-    use chrono::{Local, NaiveTime};
+#[derive(Deserialize)]
+struct JsonResponse {
+    status: String,
+    message: Vec<JsonKeyValueMain>
+}
 
-    #[test]
-    fn try_load() {
-        const TEST_STRING: &str = "Time,Parameter,Value
-15:54:43,Режим роботи (4=line, 2=battery),2
-15:54:43,Джерело живлення (2=мережа, 1=АКБ),1
-15:54:43,Напруга батареї (V),26.3
-15:54:43,Вихідна напруга AC (V),230
-15:54:43,Вхідна напруга AC (V),0
-15:54:43,Струм інвертора (A),0
-15:54:43,Потужність (W),0
-15:54:43,Навантаження (W),0
-15:54:43,Вихідна частота (Hz),50
-15:54:43,Вхідна частота (Hz),0
-15:56:07,Режим роботи (4=line, 2=battery),2
-15:56:07,Джерело живлення (2=мережа, 1=АКБ),1
-15:56:07,Напруга батареї (V),26.3
-15:56:07,Вихідна напруга AC (V),229.9
-15:56:07,Вхідна напруга AC (V),0
-15:56:07,Струм інвертора (A),0
-15:56:07,Потужність (W),0
-15:56:07,Навантаження (W),0
-15:56:07,Вихідна частота (Hz),50
-15:56:07,Вхідна частота (Hz),0";
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct JsonKeyValueMain {
+    key: u64,
+    value: Vec<DataKeyValue>
+}
 
-        let res = super::read_from_csv(TEST_STRING).unwrap();
-        let today = Local::now();
-        let t1 = today.with_time(NaiveTime::from_hms_opt(15, 54, 43).unwrap()).unwrap();
-        let t2 = today.with_time(NaiveTime::from_hms_opt(15, 56, 7).unwrap()).unwrap();
+#[derive(Deserialize)]
+struct DataKeyValue {
+    #[serde(rename = "Key")]
+    parameter: String,
+    #[serde(rename = "Value")]
+    value: f64,
+}
 
-        assert_eq!(res, vec![
-            super::Measurement {
-                dt: t1,
-                work_mode:crate::data::WorkMode::Battery,
-                battery_v: 26.3,
-                output_v: 230.,
-                input_v: 0.,
-                force_a: 0.,
-                power_w: 0.,
-                usage_w: 0.,
-                output_hz: 50.,
-                input_hz: 0.
-            },
-            super::Measurement {
-                dt: t2,
-                work_mode:crate::data::WorkMode::Battery,
-                battery_v: 26.3,
-                output_v: 229.9,
-                input_v: 0.,
-                force_a: 0.,
-                power_w: 0.,
-                usage_w: 0.,
-                output_hz: 50.,
-                input_hz: 0.
-            },
-        ]);
-    }
+pub fn read_response(s: &str) -> Option<Measurement> {
+    let mut measurement = Measurement::default();
+
+    let response: JsonResponse = serde_json::from_str(s).ok()?;
+    response.message.into_iter()
+    .filter_map(|v| (v.key == 5).then(|| v.value))
+    .flatten()
+    .for_each(|data| {
+        match data.parameter.as_str() {
+            "Режим роботи (4=line, 2=battery)" => measurement.work_mode = WorkMode::try_from(data.value).unwrap(),
+            "Напруга батареї (V)" => measurement.battery_v = data.value,
+            "Вихідна напруга AC (V)" => measurement.output_v = data.value,
+            "Вхідна напруга AC (V)" => measurement.input_v = data.value,
+            "Струм інвертора (A)" => measurement.force_a = data.value,
+            "Потужність (W)" => measurement.power_w = data.value,
+            "Навантаження (W)" => measurement.usage_w = data.value,
+            "Вихідна частота (Hz)" => measurement.output_hz = data.value,
+            "Вхідна частота (Hz)" => measurement.input_hz = data.value,
+            _ => (),
+        }
+    });
+
+    Some(measurement)
 }

@@ -22,8 +22,8 @@ async fn main() {
 
     let listener = TcpListener::bind(addr).await.unwrap();
     let router = Router::new()
-    .route("/", axum::routing::get(|| async {
-        let data = tokio::fs::read_to_string("ups_data.csv").await.unwrap();
+    .route("/data", axum::routing::get(|| async {
+        let data = tokio::fs::read_to_string("ups_data.json").await.unwrap();
         Response::builder()
         .header("Access-Control-Allow-Origin", "*")
         .body(data)

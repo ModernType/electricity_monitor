@@ -16,14 +16,14 @@ impl Client {
         Self::default()
     }
 
-    pub fn get_info(&self, ips: Vec<(Pane, SocketAddrV4)>) -> impl Future<Output = BTreeMap<Pane, Vec<Measurement>>> + MaybeSend + 'static {
+    pub fn get_info(&self, ips: Vec<(Pane, SocketAddrV4)>) -> impl Future<Output = BTreeMap<Pane, Measurement>> + MaybeSend + 'static {
         let client = self.client.clone();
         async move {
             let mut map = BTreeMap::new();
             futures::future::join_all(
                 futures::future::join_all(
                     ips.iter().cloned().map(|(p, ip)| {
-                        let request = reqwest::Request::new(reqwest::Method::GET, reqwest::Url::parse(&format!("http://{}", &ip)).unwrap());
+                        let request = reqwest::Request::new(reqwest::Method::GET, reqwest::Url::parse(&format!("http://{}/data", &ip)).unwrap());
                         futures::future::join(futures::future::ready(p), client.clone().execute(request))
                     })
                 ).await
@@ -35,7 +35,7 @@ impl Client {
             .into_iter()
             .for_each(|(p, body)| {
                 if let Ok(body) = body {
-                    map.insert(p, crate::data::read_from_csv(&body).unwrap());
+                    map.insert(p, crate::data::read_response(&body).unwrap());
                 }
             });
 

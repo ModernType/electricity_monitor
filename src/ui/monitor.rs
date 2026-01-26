@@ -15,7 +15,7 @@ pub enum Message {
     Dragged(pane_grid::DragEvent),
     Resize(pane_grid::ResizeEvent),
     Maximize(pane_grid::Pane),
-    UpdatePlot(pane_grid::Pane, Vec<Measurement>),
+    UpdatePlot(pane_grid::Pane, Measurement),
     PlotMessage(pane_grid::Pane, PlotUiMessage),
     Toggle(pane_grid::Pane, bool),
     ToggleIpVisible(SocketAddrV4, bool),
@@ -112,9 +112,9 @@ impl MonitorLayout {
                     state.restore();
                 }
             },
-            Message::UpdatePlot(pane, measurements) => {
+            Message::UpdatePlot(pane, measurement) => {
                 if let Some(mon) = self.monitors.as_mut().unwrap().get_mut(pane) {
-                    mon.update_measurements(measurements);
+                    mon.update_measurements(measurement);
                 }
             },
             Message::PlotMessage(pane, plot_msg) => {
@@ -344,10 +344,8 @@ impl Monitor {
         }
     }
 
-    fn update_measurements(&mut self, measurement: Vec<Measurement>) {
-        let new = self.diff(&measurement);
-        self.measurements.extend_from_slice(new);
-        println!("{:?}", &self.measurements);
+    fn update_measurements(&mut self, measurement: Measurement) {
+        self.measurements.push(measurement);
         self.draw_data();
     }
 
@@ -377,21 +375,6 @@ impl Monitor {
         )
         .on_double_click(Message::Maximize(pane))
         .into()
-    }
-
-    /// Returns a slice from `new`, beginning from data which is the last in `self`.
-    /// The comparison is done assuming that all [`Measurement`]s are stored in chronological order.
-    pub fn diff<'a>(&self, new: &'a [Measurement]) -> &'a [Measurement] {
-        let last_measure_time = match self.measurements.last() {
-            Some(m) => m.dt,
-            None => return new,
-        };
-        let index = match new.binary_search_by(|m| m.dt.cmp(&last_measure_time)) {
-            Ok(i) => i,
-            Err(i) => i,
-        };
-
-        &new[index + 1..]
     }
 }
 
