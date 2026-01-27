@@ -6,6 +6,7 @@ use iced::{Color, Shadow};
 use iced::time::Instant;
 use iced::{Element, Length, Subscription, Task, widget::{Stack, button, container, pane_grid::Pane}};
 
+use crate::client::Client;
 use crate::{data::Measurement, icon, ui::{ext::PushMaybe, monitor::MonitorLayout}};
 
 mod monitor;
@@ -34,7 +35,7 @@ pub enum Message {
     ShowAddMonitor(bool),
     ShowSideMenu(bool),
     RequestData,
-    DataRecieved(BTreeMap<Pane, Measurement>),
+    DataRecieved(BTreeMap<Pane, Option<Measurement>>),
     AddMonitor(String, SocketAddrV4, Option<SocketAddrV4>),
     Save,
     Animate,
@@ -52,7 +53,7 @@ impl App {
             Self {
                 monitor_view: MonitorLayout::new(monitors),
                 add_monitor: add_monitor::AddMonitor::default(),
-                client: Default::default(),
+                client: Client::new(),
                 side_menu: side_menu::SideMenu::default(),
                 theme: iced::Theme::CatppuccinLatte,
             },
@@ -110,6 +111,7 @@ impl App {
             Message::DataRecieved(new) => {
                 Task::batch(
                     new.into_iter()
+                    .filter_map(|(pane, m)| Some((pane, m?)))
                     .map(|(pane, m)| Task::done(monitor::Message::UpdatePlot(pane, m).into()))
                 )
                 .chain(Task::done(Message::Save))

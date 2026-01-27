@@ -2,7 +2,7 @@ use chrono::{DateTime, Local};
 use derive_more::Display;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Measurement {
     pub dt: DateTime<Local>,
     // Режим роботи
@@ -23,6 +23,20 @@ pub struct Measurement {
     pub output_hz: f64,
     // Вхідна частота
     pub input_hz: f64,
+}
+
+impl PartialEq for Measurement {
+    fn eq(&self, other: &Self) -> bool {
+        self.work_mode == other.work_mode &&
+        self.battery_v == other.battery_v &&
+        self.output_v == other.output_v &&
+        self.input_v == other.input_v &&
+        self.force_a == other.force_a &&
+        self.power_w == other.power_w &&
+        self.usage_w == other.usage_w &&
+        self.output_hz == other.output_hz &&
+        self.input_hz == other.input_hz
+    }
 }
 
 impl Default for Measurement {
@@ -63,7 +77,8 @@ impl TryFrom<f64> for WorkMode {
 
 #[derive(Deserialize)]
 struct JsonResponse {
-    status: String,
+    #[serde(rename = "status")]
+    _status: String,
     message: Vec<JsonKeyValueMain>
 }
 
@@ -82,7 +97,7 @@ struct DataKeyValue {
     value: f64,
 }
 
-pub fn read_response(s: &str) -> Measurement {
+pub fn read_response(s: &str) -> Option<Measurement> {
     let mut measurement = Measurement::default();
 
     let response: JsonResponse = serde_json::from_str(s).inspect_err(|e| println!("Error parsing {s}: {e}")).unwrap();
@@ -91,7 +106,7 @@ pub fn read_response(s: &str) -> Measurement {
     .flatten()
     .for_each(|data| {
         match data.parameter.as_str() {
-            "Режим роботи (4=line, 2=battery)" => measurement.work_mode = WorkMode::try_from(data.value).unwrap(),
+            "Режим роботи (4=line, 2=battery)" => measurement.work_mode = WorkMode::try_from(data.value).unwrap_or_default(),
             "Напруга батареї (V)" => measurement.battery_v = data.value,
             "Вихідна напруга AC (V)" => measurement.output_v = data.value,
             "Вхідна напруга AC (V)" => measurement.input_v = data.value,
@@ -104,5 +119,11 @@ pub fn read_response(s: &str) -> Measurement {
         }
     });
 
-    measurement
+    if measurement == Measurement::default() {
+        println!("Received empty measurement from response: {s}");
+        None
+    }
+    else {
+        Some(measurement)
+    }
 }

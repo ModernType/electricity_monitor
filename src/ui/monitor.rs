@@ -1,4 +1,4 @@
-use std::{collections::VecDeque, fmt::Debug, net::{Ipv4Addr, SocketAddrV4}, sync::Arc};
+use std::{collections::VecDeque, fmt::Debug, net::{Ipv4Addr, SocketAddrV4}, sync::LazyLock};
 use chrono::{DateTime, Local, TimeDelta};
 use iced::{Alignment, Border, Color, Element, Length, Padding, Task, widget::{Column, Row, Stack, button, container, mouse_area, pane_grid, text}};
 use iced_plot::{PlotUiMessage, PlotWidget, PlotWidgetBuilder, Series};
@@ -8,6 +8,11 @@ use crate::{data::Measurement, icon, ui::ext::PushMaybe};
 use super::Message as MainMessage;
 
 const LAST_HOURS: i64 = 1;
+const LOW_BATTERY: f64 = 24.0;
+const LOW_INPUT_V: f64 = 150.0;
+
+static PLOT_TIME_START: LazyLock<DateTime<Local>> = LazyLock::new(|| Local::now());
+
 
 #[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant, clippy::enum_variant_names)]
@@ -117,8 +122,40 @@ impl MonitorLayout {
                 }
             },
             Message::UpdatePlot(pane, measurement) => {
+                let mut maybe_tasks = Vec::with_capacity(2);
                 if let Some(mon) = self.monitors.as_mut().unwrap().get_mut(pane) {
+                    if !mon.low_battery_alerted && measurement.battery_v <= LOW_BATTERY {
+                        mon.low_battery_alerted = true;
+                        maybe_tasks.push(Task::perform(
+                            rfd::AsyncMessageDialog::new()
+                            .set_title("Низький заряд акумулятора")
+                            .set_description(format!("Монітор {} показує низьку напругу на акумуляторі!", &mon.name))
+                            .set_buttons(rfd::MessageButtons::Ok)
+                            .show(),
+                            |_| MainMessage::Animate
+                        ));
+                    }
+                    else if measurement.battery_v > LOW_BATTERY {
+                        mon.low_battery_alerted = false;
+                    }
+
+                    if !mon.low_input_v_alerted && measurement.input_v <= LOW_INPUT_V {
+                        mon.low_input_v_alerted = true;
+                        maybe_tasks.push(Task::perform(
+                            rfd::AsyncMessageDialog::new()
+                            .set_title("Низька вхідна напруга")
+                            .set_description(format!("Монітор {} показує низьку напругу на вході! Ймовірно зникло промислове живлення", &mon.name))
+                            .set_buttons(rfd::MessageButtons::Ok)
+                            .show(),
+                            |_| MainMessage::Animate
+                        ));
+                    }
+                    else if measurement.input_v > LOW_INPUT_V {
+                        mon.low_input_v_alerted = false;
+                    }
+
                     mon.update_measurements(measurement);
+                    return Task::batch(maybe_tasks)
                 }
             },
             Message::PlotMessage(pane, plot_msg) => {
@@ -282,14 +319,19 @@ impl MonitorLayout {
 pub struct Monitor {
     pub name: String,
     pub ip: SocketAddrV4,
-    pub measurements: VecDeque<Measurement>,
     pub hidden: bool,
     pub locked: bool,
     pub show_last_measurement: bool,
     #[serde(skip)]
+    pub measurements: VecDeque<Measurement>,
+    #[serde(skip)]
     pub show_ip: bool,
     #[serde(skip)]
     plot: PlotWidget,
+    #[serde(skip)]
+    low_battery_alerted: bool,
+    #[serde(skip)]
+    low_input_v_alerted: bool,
 }
 
 impl Default for Monitor {
@@ -302,12 +344,14 @@ impl Default for Monitor {
             show_ip: Default::default(),
             show_last_measurement: true,
             locked: true,
+            low_battery_alerted: false,
+            low_input_v_alerted: false,
             plot: PlotWidgetBuilder::default()
             .with_tooltips(true)
-            .with_tooltip_provider(|t| format!("{} - {} {}", format_plot_time_display(t.x), t.y, measure_from_label(&t.series_label)))
+            .with_x_tick_formatter(|tick| format_plot_time_display(tick.value))
+            .with_tooltip_provider(|t| format!("{} {} {}", format_plot_time_display(t.x), t.y, measure_from_label(&t.series_label)))
             .with_autoscale_on_updates(true)
             .with_cursor_overlay(false)
-            .with_x_lim(0., 100.)
             .build()
             .unwrap(),
         }
@@ -374,11 +418,11 @@ impl Monitor {
         }
 
         let battery_v_series = Series::new(battery_v_points, iced_plot::MarkerStyle::circle(4.), iced_plot::LineStyle::Solid)
-        .with_color(Color::from_rgb(0.6, 0., 0.))
+        .with_color(Color::from_rgb(0., 0.6, 0.))
         .with_label(Self::LABEL_BATTERY);
 
         let input_v_series = Series::new(input_v_points, iced_plot::MarkerStyle::circle(4.), iced_plot::LineStyle::Solid)
-        .with_color(Color::from_rgb(0., 0.6, 0.))
+        .with_color(Color::from_rgb(0.6, 0., 0.))
         .with_label(Self::LABEL_INPUT);
 
         let usage_w_series = Series::new(usage_w_points, iced_plot::MarkerStyle::circle(4.), iced_plot::LineStyle::Solid)
@@ -391,8 +435,6 @@ impl Monitor {
     pub fn draw_data(&mut self) {
         self.clear_plot();
 
-        self.plot.set_x_axis_formatter(Arc::new(move |tick| format_plot_time_display(tick.value)));
-
         let data = &self.measurements;
         if !data.is_empty() {
             let (s1, s2) = data.as_slices();
@@ -400,6 +442,8 @@ impl Monitor {
                 self.plot.add_series(s).unwrap();
             }
         }
+        let limits = get_time_limits(Local::now());
+        self.plot.set_x_lim(limits.0, limits.1);
     }
 
     fn update_measurements(&mut self, measurement: Measurement) {
@@ -463,22 +507,20 @@ impl Measurement {
     }
 }
 
-/// Returns `current` position in range [0.; 100.]
+/// Returns `current` position in range as seconds from beginning ([`PLOT_TIME_START`])
 fn get_time_point(current: DateTime<Local>) -> f64 {
-    let end = Local::now(); // 100.
-    let start = end - TimeDelta::try_hours(LAST_HOURS).unwrap(); // 0.
-    let total = (end - start).as_seconds_f64();
-    let value = (current - start).as_seconds_f64();
-
-    value / total * 100.
+    (current - *PLOT_TIME_START).as_seconds_f64()
 }
 
-/// Reverse to [`get_time_point`] because plot library
+/// Reverse to [`get_time_point`]. Formats plot value into time string in format "HH:MM:SS"
 fn format_plot_time_display(value: f64) -> String {
-    let start = Local::now() - TimeDelta::try_hours(LAST_HOURS).unwrap();
-    let total = 3600.;
-    let delta = TimeDelta::try_seconds((value / 100. * total) as i64).unwrap();
-    (start + delta).format("%H:%M:%S").to_string()
+    let delta = TimeDelta::try_seconds(value as i64).unwrap();
+    (*PLOT_TIME_START + delta).format("%H:%M:%S").to_string()
+}
+
+fn get_time_limits(now: DateTime<Local>) -> (f64, f64) {
+    let end = get_time_point(now);
+    (end - LAST_HOURS as f64 * 3600., end)
 }
 
 fn measure_from_label(label: &str) -> &str {

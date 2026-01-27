@@ -12,7 +12,7 @@ members = [
 [dependencies]
 derive_more = { version = "2.1.1", features = ["display"] }
 futures = "0.3.31"
-iced_plot = { version = "0.2.0", git = "https://github.com/donkeyteethUX/iced_plot.git" }
+iced_plot = { version = "0.2.0", git = "https://github.com/ModernType/iced_plot_wasm_time.git" }
 iced_runtime = "0.14.0"
 reqwest = "0.13.1"
 rfd = "0.17.2"

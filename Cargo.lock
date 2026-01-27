@@ -1706,7 +1706,7 @@ dependencies = [
 [[package]]
 name = "iced_plot"
 version = "0.2.0"
-source = "git+https://github.com/donkeyteethUX/iced_plot.git#03d66611b972aa87decde9d901bdbfae84e7357d"
+source = "git+https://github.com/ModernType/iced_plot_wasm_time.git#84190dd7fd572140930c22b106908e6b054bba90"
 dependencies = [
  "bytemuck",
  "getrandom 0.3.4",
