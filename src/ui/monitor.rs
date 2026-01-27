@@ -350,7 +350,7 @@ impl Monitor {
         }
     }
 
-    fn update(&mut self, msg: Option<PlotUiMessage>) {
+    pub fn update(&mut self, msg: Option<PlotUiMessage>) {
         if let Some(plot_msg) = msg {
             self.plot.update(plot_msg);
         }
@@ -388,7 +388,7 @@ impl Monitor {
         vec![battery_v_series, input_v_series, usage_w_series]
     }
 
-    fn draw_data(&mut self) {
+    pub fn draw_data(&mut self) {
         self.clear_plot();
 
         self.plot.set_x_axis_formatter(Arc::new(move |tick| format_plot_time_display(tick.value)));
@@ -463,7 +463,7 @@ impl Measurement {
     }
 }
 
-/// Returns `current` position in range [0.; 100.] between `start` and `end`
+/// Returns `current` position in range [0.; 100.]
 fn get_time_point(current: DateTime<Local>) -> f64 {
     let end = Local::now(); // 100.
     let start = end - TimeDelta::try_hours(LAST_HOURS).unwrap(); // 0.

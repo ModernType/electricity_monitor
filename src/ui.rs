@@ -40,6 +40,7 @@ pub enum Message {
     Animate,
     ChangeTheme(iced::theme::Mode),
     Exit,
+    DrawPlots,
 }
 
 
@@ -58,6 +59,7 @@ impl App {
             Task::batch([
                 iced::system::theme().map(Message::ChangeTheme),
                 Task::done(Message::RequestData),
+                Task::done(Message::DrawPlots)
             ])
         )
     }
@@ -130,6 +132,12 @@ impl App {
             Message::Exit => {
                 self.save();
                 iced::exit()
+            },
+            Message::DrawPlots => {
+                if let Some(monitors) = self.monitor_view.monitors.as_mut() {
+                    monitors.iter_mut().for_each(|(_, m)| m.draw_data());
+                }
+                Task::none()
             },
         }
     }
