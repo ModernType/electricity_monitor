@@ -1,5 +1,6 @@
 /target
 /dist
 test*
+ups_data.json
 !/tester/
 data.ron

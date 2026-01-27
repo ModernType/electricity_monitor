@@ -1,4 +1,4 @@
-use std::{fmt::Debug, net::{Ipv4Addr, SocketAddrV4}, sync::Arc};
+use std::{collections::VecDeque, fmt::Debug, net::{Ipv4Addr, SocketAddrV4}, sync::Arc};
 use chrono::{DateTime, Local, TimeDelta};
 use iced::{Alignment, Border, Color, Element, Length, Padding, Task, widget::{Column, Row, Stack, button, container, mouse_area, pane_grid, text}};
 use iced_plot::{PlotUiMessage, PlotWidget, PlotWidgetBuilder, Series};
@@ -282,7 +282,7 @@ impl MonitorLayout {
 pub struct Monitor {
     pub name: String,
     pub ip: SocketAddrV4,
-    pub measurements: Vec<Measurement>,
+    pub measurements: VecDeque<Measurement>,
     pub hidden: bool,
     pub locked: bool,
     pub show_last_measurement: bool,
@@ -362,18 +362,16 @@ impl Monitor {
         self.plot.remove_series(Self::LABEL_USAGE);
     }
 
-    fn gen_series(&self, data: &[Measurement]) -> Vec<Series> {
-        let battery_v_points = data.iter()
-        .map(|m| [get_time_point(m.dt), m.battery_v])
-        .collect::<Vec<_>>();
+    fn gen_series<'a, 'b>(&'a self, data: impl Iterator<Item = &'b Measurement>) -> Vec<Series> {
+        let mut battery_v_points = Vec::with_capacity(data.size_hint().0);
+        let mut input_v_points = Vec::with_capacity(data.size_hint().0);
+        let mut usage_w_points = Vec::with_capacity(data.size_hint().0);
 
-        let input_v_points = data.iter()
-            .map(|m| [get_time_point(m.dt), m.input_v])
-            .collect::<Vec<_>>();
-
-        let usage_w_points = data.iter()
-            .map(|m| [get_time_point(m.dt), m.usage_w])
-            .collect::<Vec<_>>();
+        for m in data {
+            battery_v_points.push([get_time_point(m.dt), m.battery_v]);
+            input_v_points.push([get_time_point(m.dt), m.input_v]);
+            usage_w_points.push([get_time_point(m.dt), m.usage_w]);
+        }
 
         let battery_v_series = Series::new(battery_v_points, iced_plot::MarkerStyle::circle(4.), iced_plot::LineStyle::Solid)
         .with_color(Color::from_rgb(0.6, 0., 0.))
@@ -397,19 +395,23 @@ impl Monitor {
 
         let data = &self.measurements;
         if !data.is_empty() {
-            for s in self.gen_series(data) {
+            let (s1, s2) = data.as_slices();
+            for s in self.gen_series(s1.iter().chain(s2.iter())) {
                 self.plot.add_series(s).unwrap();
             }
         }
     }
 
     fn update_measurements(&mut self, measurement: Measurement) {
-        self.measurements.push(measurement);
+        if self.measurements.len() >= 720 {
+            self.measurements.pop_front();
+        }
+        self.measurements.push_back(measurement);
         self.draw_data();
     }
 
     fn last_measurement(&self) -> Option<&Measurement> {
-        self.show_last_measurement.then_some(self.measurements.last()?)
+        self.show_last_measurement.then_some(self.measurements.back()?)
     }
 
     fn view(&self, pane: pane_grid::Pane, _maximised: bool) -> Element<'_, Message> {        
