@@ -9,9 +9,20 @@ mod data;
 mod client;
 mod storage;
 
+fn report_panic_hook(info: &std::panic::PanicHookInfo) {
+    rfd::MessageDialog::new()
+    .set_title("Application Crashed")
+    .set_level(rfd::MessageLevel::Error)
+    .set_description(info.to_string())
+    .set_buttons(rfd::MessageButtons::Ok)
+    .show();
+}
+
 fn main() {
     #[cfg(target_arch = "wasm32")]
     std::panic::set_hook(Box::new(console_error_panic_hook::hook));
+
+    std::panic::set_hook(Box::new(report_panic_hook));
 
     iced::application::timed(
         App::new,
